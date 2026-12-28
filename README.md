@@ -4,11 +4,12 @@ Review a change in the context of its history. Chronicle shows prior commits for
 
 ## Try it
 
-Use Node 20+ and Git in this directory. Install the locked JavaScript parser once. No credentials, model access or server required.
+Use Node 20+ and Git in this directory. Python reviews, the Python demo and the full test suite also use Python 3.10+ with only its standard library. Install the locked JavaScript parser once. No credentials, model access or server required.
 
 ```powershell
- npm ci --ignore-scripts
+npm ci --ignore-scripts
 node cli.js demo
+npm run demo:python
 node --test test.js
 node cli.js regress ../my-repo main feature
 node cli.js review ../evalgate HEAD~1 HEAD
@@ -21,12 +22,22 @@ Open the printed HTML path in a browser. Reports contain source diffs and commit
 
 Run `npm run regress -- ../my-repo main feature` against a trusted local clone with full history. Use committed branch names or SHAs. No checkout is required. HTML and JSON are saved together under reports/. The JSON contains generated test specifications, the fix and its parent, and observations at the merge base and proposed head.
 
-1. For each changed JS path, search the last 50 non-merge commits reachable from the merge base. Pick up to six recent fix-like subjects (fix, bugfix, hotfix, regression, correct and selected variants). Candidate selection is heuristic.
-2. Parse the parent and fixed versions with Acorn. For each matching function, try integer comparison thresholds and their immediate neighbors from both versions. Keep an input only when the two return values differ. Prefer the most recent matching expectation for duplicate inputs.
+1. For each changed JavaScript or Python path, search the last 50 non-merge commits reachable from the merge base. Pick up to six recent fix-like subjects (fix, bugfix, hotfix, regression, correct and selected variants). Candidate selection is heuristic.
+2. Read snapshots in one Git batch per path and parse them with Acorn or Python's ast module. For each matching function, try integer comparison thresholds and their immediate neighbors from both versions. Keep an input only when the two return values differ. Prefer the most recent matching expectation for duplicate inputs.
 3. Use the fixed value as the expected result. Interpret the same input against the base and head. A pass becoming a failure is a regression against that historical expectation. Confirm that the old requirement still applies before acting. Unsupported or missing observations are incomplete. No generated checks means unverified.
 4. Inspect the evidence. For example, the demo discovers shipping(50) from a change from > to >=. The parent returns 5 and the fix returns 0. The base returns 0 and the proposed refactor returns 5. Inputs 49 and 51 are discarded because they cannot distinguish the fix.
 
-The interpreter supports top-level named single-argument functions and const arrows, numeric thresholds compared directly with the argument, primitive number/string/boolean results, local constants, simple arithmetic, ternaries and early return guards. It evaluates function logic in isolation and ignores module initialization. Calls, imported values, classes, side effects and renamed functions are outside this model. It never loads target modules or executes their scripts. This is a constrained behavioral check, not a full runtime or sandbox. Limitations include the first 12 changed .js/.mjs paths, 256,000 source characters per snapshot and 200 checks. The CLI exit status describes report generation, not whether a PR passed.
+## Python replay
+
+Use the same `regress` command for Python and mixed-language repositories. On Windows the helper uses `python`, elsewhere `python3`. Set `PROOFLAYER_PYTHON` to an executable path if needed. A missing interpreter is recorded in the report when Python replay is requested.
+
+The Python demo builds a four-commit billing history. A fix extends the grace period through day seven. A later refactor preserves the fix, then a proposed change charges a fee one day early. The generated case `late_fee(7)` expects 0 at the merge base and observes 20 on the head. The JSON artifact identifies the original bug, historical fix and both reviewed revisions.
+
+The helper processes a batch of UTF-8 source snapshots as JSON on stdin. It supports undecorated top-level functions with one positional parameter, simple local assignments, if/elif/else, conditional expressions, chained comparisons, boolean operations and basic numeric arithmetic. Explicit None results are recorded as a value of null. A missing observation is a null observation without a value field. Python replay is capped at 12,000 observations and 10 seconds per path.
+
+## Coverage limits
+
+JavaScript supports top-level named single-argument functions and const arrows, local constants, basic arithmetic, ternaries and early return guards. Both languages use integer literals compared directly with the parameter to discover boundaries. Only simple scalar results are compared. Calls, imported values, classes, side effects and renamed functions are outside the model. The analyzers interpret selected function logic without loading target modules or running their scripts. They ignore module initialization and cannot verify full application behavior. Use trusted clones. The first 12 changed .js/.mjs/.py paths, 256,000 source characters per snapshot and 200 checks are the limits. The CLI exit status describes report generation success. Check the report for skipped paths and incomplete results.
 
 For local reviews use a trusted local Git clone. Only committed changes are included. The target and head are resolved to commits. The comparison starts at their merge base, like a three-dot diff. No project tests are run by the review command. File history is path-based, limited to eight earlier entries and does not follow renames. Renames appear as deletion and addition. Reviews are capped at 100 changed files and 16 MiB per Git command. The headline is the head commit subject, not a fetched PR title.
 

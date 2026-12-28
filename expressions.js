@@ -99,7 +99,7 @@ export function functions(source) {
 export function observe(fn,input) {
   try {
     const value=fn.run(input);
-    if (typeof value==='string' || typeof value==='boolean' || Number.isFinite(value))
+    if (value===null || typeof value==='string' || typeof value==='boolean' || Number.isFinite(value))
       return {value};
   } catch { /* Missing or unsupported behavior stays unknown. */ }
   return null;

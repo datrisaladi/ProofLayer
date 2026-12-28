@@ -10,7 +10,7 @@ try {
   const [mode,repo,base,head,path] = process.argv.slice(2);
   let result,source;
   if (mode==='demo') {
-    result=demo();
+    result=demo(repo);
     source='Built-in demo · '+describe(result.evidence);
   } else if (mode==='regress' && repo && base && head && !path) {
     const review=inspect(repo,base,head);
@@ -19,7 +19,7 @@ try {
   } else if (mode==='review' && repo && base && head) {
     result={review:inspect(repo,base,head),evidence:path?JSON.parse(readFileSync(path,'utf8')):undefined};
     source=path?'Imported observations · Results supplied by caller, not independently verified.':'History only · No project code executed.';
-  } else throw Error('Use demo, regress <repo> <base> <head> or review <repo> <base> <head> [evidence.json]');
+  } else throw Error('Use demo [python], regress <repo> <base> <head> or review <repo> <base> <head> [evidence.json]');
   const html=render(result.review,result.evidence,source);
   mkdirSync('reports',{recursive:true});
   const output=resolve('reports',mode+'-'+result.review.tip.slice(0,10)+'-'+Date.now()+'.html');

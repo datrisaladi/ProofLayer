@@ -1,5 +1,6 @@
-import {git} from './review.js';
+import {git,readSnapshots} from './review.js';
 import {functions,observe} from './expressions.js';
+import {pythonSnapshots} from './python.js';
 
 const fixPattern=/\b(fix(?:es|ed|ing)?|bugfix|hotfix|regression|correct(?:ed|s)?)\b/i;
 const display=result=>result?JSON.stringify(result.value):'unavailable';
@@ -7,27 +8,31 @@ const display=result=>result?JSON.stringify(result.value):'unavailable';
 export function generate(repo,review) {
   const {start:base,tip:head}=review;
   const checks=[], notes=[], seen=new Set();
-  const files=review.files.filter(f=>/\.m?js$/i.test(f.path));
-  if (files.length!==review.files.length) notes.push('Only .js and .mjs changes are inspected.');
-  if (files.length>12) notes.push('Stopped after the first 12 JavaScript files.');
+  const files=review.files.filter(f=>/\.(m?js|py)$/i.test(f.path));
+  if (files.length!==review.files.length) notes.push('Only .js, .mjs and .py changes are inspected.');
+  if (files.length>12) notes.push('Stopped after the first 12 supported files.');
   let candidates=0;
   for (const {path:file} of files.slice(0,12)) {
-    const cache=new Map();
-    function snapshot(sha) {
-      if (!cache.has(sha)) {
-        try { cache.set(sha,functions(git(repo,'cat-file','blob',sha+':'+file))); }
-        catch {
-          notes.push(file+' @ '+sha.slice(0,8)+': missing or unreadable source.');
-          cache.set(sha,new Map());
-        }
-      }
-      return cache.get(sha);
-    }
     const history=git(repo,'log','-50','--no-merges','--format=%H%x09%P%x09%s',base,'--',file);
     const fixes=history.trimEnd().split('\n').map(line=>line.split('\t'))
       .filter(([,parent,...subject])=>parent && fixPattern.test(subject.join(' ')));
     if (fixes.length>6) notes.push(file+': inspected the six most recent matching fixes.');
-    for (const [fix,parent,...message] of fixes.slice(0,6)) {
+    const selected=fixes.slice(0,6);
+    if (!selected.length) continue;
+    const revisions=[...new Set([base,head,...selected.flatMap(([fix,parent])=>[fix,parent])])];
+    let cache=new Map();
+    try {
+      const sources=readSnapshots(repo,file,revisions,notes);
+      if (/\.py$/i.test(file)) cache=pythonSnapshots(sources,notes,file);
+      else {
+        for (const [sha,source] of Object.entries(sources)) {
+          try { cache.set(sha,functions(source)); }
+          catch { notes.push(file+' @ '+sha.slice(0,8)+': JavaScript parse error.'); }
+        }
+      }
+    } catch (error) { notes.push(file+': '+error.message); continue; }
+    const snapshot=sha=>cache.get(sha) ?? new Map();
+    for (const [fix,parent,...message] of selected) {
       candidates++;
       const buggy=snapshot(parent), fixed=snapshot(fix);
       for (const [name,fn] of fixed) {

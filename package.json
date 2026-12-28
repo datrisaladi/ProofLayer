@@ -8,6 +8,7 @@
   },
   "scripts": {
     "demo": "node cli.js demo",
+    "demo:python": "node cli.js demo python",
     "regress": "node cli.js regress",
     "test": "node --test test.js",
     "review": "node cli.js review"

@@ -8,6 +8,37 @@ export function git(repo, ...args) {
   });
 }
 
+// Batch responses are length-prefixed in bytes, not JavaScript characters.
+export function readSnapshots(repo,file,revisions,notes) {
+  if (/[\r\n]/.test(file)) throw Error('Cannot batch paths containing line breaks.');
+  const input=revisions.map(sha=>sha+':'+file+'\n').join('');
+  const data=execFileSync('git',['-C',repo,'cat-file','--batch'],{
+    input,maxBuffer:16*1024**2,windowsHide:true,stdio:['pipe','pipe','pipe']
+  });
+  const sources={};
+  let offset=0;
+  for (const sha of revisions) {
+    const end=data.indexOf(10,offset);
+    if (end<0) throw Error('Truncated Git batch header.');
+    const header=data.toString('utf8',offset,end);
+    offset=end+1;
+    const label=file+' @ '+sha.slice(0,8);
+    if (header.endsWith(' missing')) {
+      notes.push(label+': missing source.');
+      continue;
+    }
+    const match=/^[0-9a-f]+ blob (\d+)$/.exec(header);
+    if (!match) throw Error('Expected a Git blob for '+label);
+    const limit=offset+Number(match[1]);
+    if (data[limit]!==10) throw Error('Truncated Git batch body.');
+    const source=data.toString('utf8',offset,limit);
+    if (source.length>256000) notes.push(label+': source too large.');
+    else sources[sha]=source;
+    offset=limit+1;
+  }
+  return sources;
+}
+
 export function inspect(repo, base, head) {
   const run = (...args) => git(repo, ...args).trimEnd();
   const commit = ref => run('rev-parse', '--verify', '--end-of-options', ref + '^{commit}');

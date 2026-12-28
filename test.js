@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import {demo} from './demo.js';
 import {compare} from './review.js';
 import {render} from './report.js';
-import {git,inspect} from './review.js';
+import {git,inspect,readSnapshots} from './review.js';
 import {generate} from './regress.js';
 import {functions,observe} from './expressions.js';
+import {pythonSnapshots} from './python.js';
 import {mkdtempSync,writeFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -60,11 +61,17 @@ test('mines non-demo history and replays on a later base and head',t=>{
     run('-c','user.name=Tester','-c','user.email=test@example.invalid',
       '-c','commit.gpgsign=false','-c','core.hooksPath=disabled-hooks','commit','-qm',message);
   }
-  save('Initial rules','export const eligible = age => age > 23;');
+  save('Initial rules','// âge\nexport const eligible = age => age > 23;');
   save('fix: include age 23','export const eligible = age => age >= 23;');
   save('Fix formatting','export const eligible = age => 23 <= age;');
   save('Refactor','export const eligible = age => age > 23;');
   save('Use external rules','export const eligible = age => remote(age);');
+  const notes=[];
+  const batch=readSnapshots(dir,file,['HEAD~4','HEAD~9','HEAD'],notes);
+  assert.match(batch['HEAD~4'],/âge/);
+  assert.match(batch.HEAD,/remote/);
+  assert.equal(notes.length,1);
+  assert.match(notes[0],/missing source/);
   function replay(base,head) {
     const r=inspect(dir,base,head);
     return compare(r,generate(dir,r)).map(c=>c.status);
@@ -73,4 +80,55 @@ test('mines non-demo history and replays on a later base and head',t=>{
   assert.deepEqual(replay('HEAD~3','HEAD~2'),['Passed']);
   assert.deepEqual(replay('HEAD~2','HEAD~1'),['Regression']);
   assert.deepEqual(replay('HEAD~2','HEAD'),['Incomplete']);
+});
+
+test('Python replay discovers the historical grace period and checks a later refactor',()=>{
+  const {review:r,evidence:e}=demo('python');
+  assert.deepEqual(e.notes,[]);
+  assert.deepEqual(compare(r,e).map(c=>c.status),['Regression']);
+  const [c]=e.checks;
+  assert.deepEqual(c.test,{function:'late_fee',input:7,expected:0});
+  assert.deepEqual(c.observations,{base:{value:0},head:{value:20}});
+  assert.equal(c.history.buggy,20);
+  assert.equal(c.history.fix,r.files[0].history[1].sha);
+  assert.notEqual(c.history.fix,r.start);
+  assert.match(render(r,e,'Python'),/late_fee\(7\)/);
+});
+
+test('Python batches preserve None, negative boundaries and unsupported observations',()=>{
+  const notes=[];
+  const versions=pythonSnapshots({
+    initial:`
+raise Exception("do not import this module")
+def band(x: int):
+    """Classification."""
+    if -4 <= x < 10:
+        return None
+    elif x < -4:
+        return "frío"
+    else:
+        return x // 3
+def valid(x):
+    return not (x < 1) and x <= 10
+def risky(n):
+    return 1 / n if n == 0 else 0
+@wrap
+def decorated(n): return n < 3
+def pair(x, y): return x < 2
+`,
+    later:'def band(x): return 99\ndef valid(x): return remote(x)',
+    malformed:'def invalid(:'
+  },notes,'bands.py');
+  assert.match(notes.join(' '),/parse error/);
+  const f=versions.get('initial');
+  assert.deepEqual(f.get('band').thresholds,[-4,10]);
+  assert.deepEqual(observe(f.get('band'),-5),{value:'frío'});
+  assert.deepEqual(observe(f.get('band'),-4),{value:null});
+  assert.deepEqual(observe(f.get('band'),10),{value:3});
+  assert.deepEqual(observe(f.get('valid'),1),{value:true});
+  assert.equal(observe(f.get('risky'),0),null);
+  assert.equal(f.has('pair'),false);
+  assert.equal(f.has('decorated'),false);
+  assert.equal(observe(versions.get('later').get('valid'),1),null);
+  assert.deepEqual(observe(versions.get('later').get('band'),-4),{value:99});
 });
