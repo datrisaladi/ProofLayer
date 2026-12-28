@@ -4,16 +4,29 @@ Review a change in the context of its history. Chronicle shows prior commits for
 
 ## Try it
 
-Use Node 20+ and Git in this directory. No npm install, credentials, model access or server required.
+Use Node 20+ and Git in this directory. Install the locked JavaScript parser once. No credentials, model access or server required.
 
 ```powershell
+ npm ci --ignore-scripts
 node cli.js demo
 node --test test.js
+node cli.js regress ../my-repo main feature
 node cli.js review ../evalgate HEAD~1 HEAD
 node cli.js review ../my-repo main feature evidence.json
 ```
 
-Open the printed HTML path in a browser. Reports contain source diffs and commit messages. Keep them private. The demo creates a temporary checkout, commits four versions and runs its bundled shipping example. It removes that checkout afterward. The demo IDs therefore describe temporary history.
+Open the printed HTML path in a browser. Reports contain source diffs and commit messages. Keep them private. The demo creates a temporary checkout, commits four versions and runs the same historical generator as regress. It removes that checkout afterward. The demo IDs therefore describe temporary history.
+
+## Generate regression tests from history
+
+Run `npm run regress -- ../my-repo main feature` against a trusted local clone with full history. Use committed branch names or SHAs. No checkout is required. HTML and JSON are saved together under reports/. The JSON contains generated test specifications, the fix and its parent, and observations at the merge base and proposed head.
+
+1. For each changed JS path, search the last 50 non-merge commits reachable from the merge base. Pick up to six recent fix-like subjects (fix, bugfix, hotfix, regression, correct and selected variants). Candidate selection is heuristic.
+2. Parse the parent and fixed versions with Acorn. For each matching function, try integer comparison thresholds and their immediate neighbors from both versions. Keep an input only when the two return values differ. Prefer the most recent matching expectation for duplicate inputs.
+3. Use the fixed value as the expected result. Interpret the same input against the base and head. A pass becoming a failure is a regression against that historical expectation. Confirm that the old requirement still applies before acting. Unsupported or missing observations are incomplete. No generated checks means unverified.
+4. Inspect the evidence. For example, the demo discovers shipping(50) from a change from > to >=. The parent returns 5 and the fix returns 0. The base returns 0 and the proposed refactor returns 5. Inputs 49 and 51 are discarded because they cannot distinguish the fix.
+
+The interpreter supports top-level named single-argument functions and const arrows, numeric thresholds compared directly with the argument, primitive number/string/boolean results, local constants, simple arithmetic, ternaries and early return guards. It evaluates function logic in isolation and ignores module initialization. Calls, imported values, classes, side effects and renamed functions are outside this model. It never loads target modules or executes their scripts. This is a constrained behavioral check, not a full runtime or sandbox. Limitations include the first 12 changed .js/.mjs paths, 256,000 source characters per snapshot and 200 checks. The CLI exit status describes report generation, not whether a PR passed.
 
 For local reviews use a trusted local Git clone. Only committed changes are included. The target and head are resolved to commits. The comparison starts at their merge base, like a three-dot diff. No project tests are run by the review command. File history is path-based, limited to eight earlier entries and does not follow renames. Renames appear as deletion and addition. Reviews are capped at 100 changed files and 16 MiB per Git command. The headline is the head commit subject, not a fetched PR title.
 
@@ -43,7 +56,7 @@ First run without evidence, then use the full **Base** and **Head** IDs printed 
 
 Inspect a branch without modifying its working tree. Render self-contained HTML with expandable patches, history and paired results. Highlight pass-to-fail transitions separately from persistent failures and fixes. Demonstrate a regression in a previously fixed boundary case.
 
-### 2. Reproducible verification (next)
+### 2. Reproducible verification (historical interpreter implemented, isolated workers next)
 
 Start with one Node project and a fixed reviewer-owned test suite. A coordinator snapshots the merge base and head, records the suite hash, runtime, dependency lock hashes and exact commands, then schedules separate disposable workers. Keep credentials and host mounts out of workers. Disable network during tests, bound time, memory and output, and separate installation from execution. Keep untrusted PR execution disabled until the isolation boundary is validated.
 

@@ -2,9 +2,9 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { git, inspect } from './review.js';
-import { execFileSync } from 'node:child_process';
+import { generate } from './regress.js';
 
-// Only these built-in sources are executed. No caller-supplied paths or code.
+// Build a disposable history and use the same generator as real reviews.
 export function demo() {
   const dir = mkdtempSync(join(tmpdir(), 'prooflayer-'));
   try {
@@ -23,21 +23,7 @@ export function demo() {
     save('const qualifies = total > 50;\n  return qualifies ? 0 : 5;', 'Refactor checkout eligibility');
     const review = inspect(dir,'HEAD~1','HEAD');
     review.repo = 'demo / checkout';
-    const inputs = [49,50,51];
-    function evaluate(sha) {
-      const source = run('show',sha+':'+file);
-      return JSON.parse(execFileSync(process.execPath,['--input-type=commonjs','-e',
-        source+'console.log(JSON.stringify(['+inputs.join(',')+'].map(shipping)))'],
-        {encoding:'utf8',timeout:5000,windowsHide:true}));
-    }
-    const old = evaluate(review.start), next = evaluate(review.tip);
-    const checks = inputs.map((amount,i) => {
-      const expected = [5,0,0][i];
-      return {name:'Delivery fee on a $'+amount+' cart',file,
-        before:old[i]===expected,after:next[i]===expected,
-        detail:'Expected $'+expected+' · Base $'+old[i]+' · Head $'+next[i]};
-    });
-    return {review,evidence:{base:review.start,head:review.tip,checks}};
+    return {review,evidence:generate(dir,review)};
   } finally {
     rmSync(dir,{recursive:true,force:true,maxRetries:3});
   }

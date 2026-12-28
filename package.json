@@ -3,10 +3,16 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "demo": "node cli.js demo",
+    "regress": "node cli.js regress",
     "test": "node --test test.js",
     "review": "node cli.js review"
+  },
+  "dependencies": {
+    "acorn": "^8.19.2"
   }
 }
