@@ -44,20 +44,36 @@ export function inspect(repo, base, head) {
   const commit = ref => run('rev-parse', '--verify', '--end-of-options', ref + '^{commit}');
   const target = commit(base), tip = commit(head);
   const start = run('merge-base', target, tip);
-  const diff = ['diff','--no-ext-diff','--no-textconv','--no-renames','--no-color'];
-  const paths = git(repo, ...diff, '--name-only', '-z', start, tip, '--').split('\0').slice(0,-1);
+  const diff = ['diff','--no-ext-diff','--no-textconv','--find-renames=50%','--no-color'];
+  const fields = git(repo, ...diff, '--name-status', '-z', start, tip, '--').split('\0').slice(0,-1);
+  const paths=[];
+  for(let i=0;i<fields.length;) {
+    const status=fields[i++];
+    const previousPath=status.startsWith('R')?fields[i++]:undefined;
+    paths.push({path:fields[i++],previousPath});
+  }
   if (paths.length > 100) throw Error('Select a smaller change (100 files maximum).');
-  const files = paths.map(path => {
-    const patch = run(...diff, start, tip, '--', path);
-    const history = run('log','-8','--format=%H%x09%cs%x09%s',start,'--',path)
+  const files = paths.map(({path,previousPath}) => {
+    const patch = run(...diff, start, tip, '--', ...[previousPath,path].filter(Boolean));
+    const history = run('log','--follow','--find-renames=50%','-8','--format=%H%x09%cs%x09%s',start,'--',previousPath??path)
       .split('\n').filter(Boolean).map(line => {
         const [sha,date,...subject] = line.split('\t');
         return {sha,date,subject:subject.join(' ')};
       });
-    return {path,patch,history};
+    return {path,previousPath,patch,history};
   });
   return {repo:basename(resolve(repo)), target, start, tip,
     title:run('log','-1','--format=%s',tip), files};
+}
+
+export function summarize(review,evidence,rows=compare(review,evidence)) {
+  const counts={};
+  for(const row of rows) counts[row.status]=(counts[row.status]??0)+1;
+  const uncovered=review.files.map(f=>f.path).filter(path=>!rows.some(c=>c.file===path));
+  const partial=!rows.length || counts.Incomplete || uncovered.length || evidence?.notes?.length;
+  const exitCode=counts.Regression?2:partial?3:0;
+  const verdict=exitCode===2?'Regression detected':exitCode===3?'Insufficient evidence':'No new regressions';
+  return {verdict,exitCode,counts,uncovered};
 }
 
 // A missing observation is never evidence of success.

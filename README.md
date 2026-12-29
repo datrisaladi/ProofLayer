@@ -60,7 +60,7 @@ flowchart TD
 1. **Compare:** the review starts at the merge base of the two branches, like a three-dot diff. Only committed changes count.
 2. **Search history:** for each changed `.js`, `.mjs` or `.py` file, it searches the last 50 non-merge commits before the merge base. Subjects with words such as fix, bugfix, hotfix, regression or correct are candidates, and the newest six are used.
 3. **Read the code:** versions come straight from Git, so no checkout is needed. Acorn parses JavaScript and Python's `ast` module parses Python.
-4. **Pick inputs:** it takes the whole numbers that a function compares its parameter with, plus the numbers on either side. An input is kept only if the buggy and fixed versions return different values. If two fixes disagree on an input, the newer one is used.
+4. **Pick inputs.** Try whole-number boundaries and their neighbors, string and boolean literals, and null or None. Keep inputs that distinguish the bug from the fix. When fixes disagree, use the newer expectation.
 5. **Check your change:** the fixed value is the expected result. If the base gives it and the head does not, the check is a regression.
 
 | Status | Base | Head |
@@ -89,6 +89,10 @@ node cli.js demo
 You should see one `Regression` line for `shipping(50)` and the paths of a `.json` and a `.html` file. Open the HTML file in a browser. The demo builds a small temporary Git repo and deletes it afterwards, so its commit IDs exist only in the report.
 
 ## Usage
+
+Run `npm run demo:mixed` to review a checkout refactor. The demo moves a JavaScript file and drops free shipping for students. An equivalent Python refund rewrite still passes. The report shows the buggy result, historical fix, review base and proposed result together.
+
+For automation, run `node cli.js regress REPO BASE HEAD --ci`. The JSON summary includes the verdict, status counts and files without checks. The command returns 2 for a new regression, 3 for missing or incomplete evidence or analysis warnings, 1 for a command error and 0 otherwise. Regressions take precedence over gaps. Existing failures are reported separately. Use `node cli.js demo mixed --ci` to exercise exit 2.
 
 | Command | What it does |
 |---|---|
@@ -175,14 +179,14 @@ ProofLayer/
 
 - **JavaScript:** top-level functions and `const` arrow functions with one parameter, `const` values, basic arithmetic, ternaries and early returns.
 - **Python:** top-level functions without decorators and with one positional parameter, simple assignments, `if`/`elif`/`else`, conditional expressions, chained comparisons, `and`/`or`/`not` and basic arithmetic.
-- Boundaries come only from whole numbers written directly in a comparison with the parameter. Only simple results such as numbers, text, true/false and null are compared.
-- Function calls, imported values, classes, side effects and renamed functions are not covered. Startup code in a module is ignored.
+- Cases come from comparisons with the parameter, including JavaScript literal-array membership with includes and Python membership in literal collections. Only simple scalar results are compared.
+- Arbitrary calls, imported values, classes, side effects and renamed functions are outside the model. Startup code in a module is ignored.
 
 **What the result means**
 
 - A matching commit subject does not prove there was a bug.
 - A clean report does not show that the whole program works. Look for skipped files and incomplete checks.
-- The exit code only says whether a report was made. It is not a pass or fail signal for CI.
+- Without `--ci`, the exit code only indicates whether report generation succeeded.
 - There are no accuracy or speed measurements on real repos yet.
 
 **Limits per run**
@@ -190,7 +194,7 @@ ProofLayer/
 - `regress` covers the first 12 supported files and 200 checks, with up to 256,000 characters per file version.
 - Python is limited to 12,000 observations and 10 seconds per file.
 - A review stops if more than 100 files changed. Output from one Git command is limited to 16 MiB.
-- Renames show up as a deletion and an addition, and history does not follow them.
+- Chronicle follows Git-detected moves. Replay handles moves in the proposed change at 50% similarity and searches for fixes at the merge-base path. Older moves and large rewrites may hide relevant fixes.
 - Use only Git clones you trust.
 
 ## Troubleshooting

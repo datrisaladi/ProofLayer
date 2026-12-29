@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {demo} from './demo.js';
-import {compare} from './review.js';
+import {compare,summarize} from './review.js';
 import {render} from './report.js';
 import {git,inspect,readSnapshots} from './review.js';
 import {generate} from './regress.js';
@@ -12,6 +12,35 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 
 const {review,evidence}=demo();
+test('mixed review tracks a moved file and preserves a Python behavior',()=>{
+  const {review:r,evidence:e}=demo('mixed');
+  assert.equal(r.files.find(f=>f.path==='benefits.js').previousPath,'plans.js');
+  const summary=summarize(r,e);
+  assert.deepEqual(summary.counts,{Regression:1,Passed:1});
+  assert.equal(summary.exitCode,2);
+  assert.deepEqual(e.checks.map(c=>c.test.input),['student','shipped']);
+  const html=render(r,e,'demo');
+  assert.match(html,/Original bug/);
+  assert.match(html,/plans.js → benefits.js/);
+});
+test('CI distinguishes incomplete evidence, established failures and new regressions',()=>{
+  const judge=(before,after,notes=[])=>summarize(review,{...evidence,notes,
+    checks:[{name:'sample',file:'shipping.js',before,after}]}).exitCode;
+  assert.equal(judge(true,true),0);
+  assert.equal(judge(false,false),0);
+  assert.equal(judge(true,null),3);
+  assert.equal(judge(true,true,['Skipped']),3);
+  assert.equal(judge(true,false,['Skipped']),2);
+  assert.equal(summarize(review,undefined).exitCode,3);
+});
+test('typed inputs remain distinct across both interpreters',()=>{
+  const js=functions('const ok = x => x === null || x === true || ["1"].includes(x)');
+  const py=pythonSnapshots({old:'def ok(x): return x is None or x is True or x in ("1",)'},[],'test.py');
+  for(const fn of [js.get('ok'),py.get('old').get('ok')]) {
+    for(const v of [null,true,'1']) assert.deepEqual(observe(fn,v),{value:true});
+    assert.deepEqual(observe(fn,false),{value:false});
+  }
+});
 test('isolates the boundary regression and shows the old fix',()=>{
   assert.deepEqual(compare(review,evidence).map(c=>c.status),['Regression']);
   assert.deepEqual(evidence.checks[0].test,{function:'shipping',input:50,expected:0});

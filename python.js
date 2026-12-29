@@ -22,8 +22,10 @@ export function pythonSnapshots(sources,notes,file) {
   const snapshots=new Map();
   for (const [sha,entries] of Object.entries(results)) {
     const functions=new Map();
-    for (const [name,{thresholds,values}] of Object.entries(entries))
-      functions.set(name,{thresholds,run:input=>values[input]});
+    for (const [name,{thresholds,inputs,values}] of Object.entries(entries)) {
+      const observations=new Map(values);
+      functions.set(name,{thresholds,inputs,run:input=>observations.get(input)});
+    }
     snapshots.set(sha,functions);
   }
   return snapshots;

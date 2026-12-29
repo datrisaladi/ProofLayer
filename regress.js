@@ -13,16 +13,25 @@ export function generate(repo,review,mode) {
   if (files.length>12) notes.push('Stopped after the first 12 supported files.');
   let candidates=0;
   const paths=files.slice(0,12).map(f=>f.path);
-  const {engine,results}=scanHistory(repo,base,paths,mode);
+  const basePaths=paths.map((file,i)=>files[i].previousPath??file);
+  const {engine,results}=scanHistory(repo,base,basePaths,mode);
   for (const [index,file] of paths.entries()) {
     const fixes=results[index];
     if (fixes.length>6) notes.push(file+': inspected the six most recent matching fixes.');
     const selected=fixes.slice(0,6);
     if (!selected.length) continue;
-    const revisions=[...new Set([base,head,...selected.flatMap(({commit,parent})=>[commit,parent])])];
+    const revisions=new Map([[base,basePaths[index]],[head,file]]);
+    for(const fix of selected) {
+      revisions.set(fix.commit,fix.path??basePaths[index]);
+      revisions.set(fix.parent,fix.parentPath??basePaths[index]);
+    }
     let cache=new Map();
     try {
-      const sources=readSnapshots(repo,file,revisions,notes);
+      const sources={};
+      for (const path of new Set(revisions.values())) {
+        const ids=[...revisions.keys()].filter(id=>revisions.get(id)===path);
+        Object.assign(sources,readSnapshots(repo,path,ids,notes));
+      }
       if (/\.py$/i.test(file)) cache=pythonSnapshots(sources,notes,file);
       else {
         for (const [sha,source] of Object.entries(sources)) {
@@ -32,13 +41,13 @@ export function generate(repo,review,mode) {
       }
     } catch (error) { notes.push(file+': '+error.message); continue; }
     const snapshot=sha=>cache.get(sha) ?? new Map();
-    for (const {commit:fix,parent,subject} of selected) {
+    for (const {commit:fix,parent,subject,path,parentPath} of selected) {
       candidates++;
       const buggy=snapshot(parent), fixed=snapshot(fix);
       for (const [name,fn] of fixed) {
         const previous=buggy.get(name);
         if (!fn || !previous) continue;
-        const inputs=new Set();
+        const inputs=new Set([...(fn.inputs??[]),...(previous.inputs??[])]);
         for (const n of [...fn.thresholds,...previous.thresholds]) {
           for (const x of [n,n-1,n+1]) if (Number.isSafeInteger(x)) inputs.add(x);
         }
@@ -53,12 +62,12 @@ export function generate(repo,review,mode) {
           const next=observe(snapshot(head).get(name),input);
           const matches=result=>result ? result.value===corrected.value : null;
           checks.push({
-            name:file+' · '+name+'('+input+')', file,
+            name:file+' · '+name+'('+JSON.stringify(input)+')', file,
             before:matches(old), after:matches(next),
             detail:'Expected '+display(corrected)+' · Base '+display(old)+' · Head '+display(next)+
               ' · Historical bug returned '+display(broken)+' · '+fix.slice(0,8)+' '+subject,
             test:{function:name,input,expected:corrected.value},
-            history:{parent,fix,subject,buggy:broken.value},
+            history:{parent,fix,subject,path,parentPath,buggy:broken.value},
             observations:{base:old,head:next}
           });
           if (checks.length===200) {

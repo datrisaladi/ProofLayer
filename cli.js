@@ -4,10 +4,14 @@ import {demo} from './demo.js';
 import {inspect} from './review.js';
 import {render} from './report.js';
 import {generate,describe} from './regress.js';
-import {compare} from './review.js';
+import {compare,summarize} from './review.js';
 
 try {
-  const [mode,repo,base,head,path] = process.argv.slice(2);
+  const args=process.argv.slice(2);
+  const ci=args.at(-1)==='--ci';
+  if(ci) args.pop();
+  const [mode,repo,base,head,path] = args;
+  if(ci && mode==='review') throw Error('Use --ci with regress or demo to run independent checks.');
   let result,source;
   if (mode==='demo') {
     result=demo(repo);
@@ -25,10 +29,15 @@ try {
   const output=resolve('reports',mode+'-'+result.review.tip.slice(0,10)+'-'+Date.now()+'.html');
   writeFileSync(output,html,{flag:'wx'});
   if (mode!=='review') {
+    const rows=compare(result.review,result.evidence);
+    const summary=summarize(result.review,result.evidence,rows);
+    result.evidence.summary=summary;
+    if(ci) process.exitCode=summary.exitCode;
+    console.log(summary.verdict+' · '+rows.length+' checks · '+summary.uncovered.length+' files without checks');
     const json=output.replace(/\.html$/,'.json');
     writeFileSync(json,JSON.stringify(result.evidence,null,2)+'\n',{flag:'wx'});
     console.log(source);
-    for (const c of compare(result.review,result.evidence))
+    for (const c of rows)
       console.log(c.status, c.name, c.detail);
     console.log(json);
   }

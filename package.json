@@ -12,6 +12,7 @@
     "core:verify": "npm run core:build && npm run core:test && node --test core.integration.js",
     "core:scan": "cargo run --quiet --release --locked --manifest-path core/Cargo.toml -- scan",
     "demo": "node cli.js demo",
+    "demo:mixed": "node cli.js demo mixed",
     "demo:python": "node cli.js demo python",
     "regress": "node cli.js regress",
     "test": "node --test test.js",

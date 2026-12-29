@@ -21,12 +21,41 @@ function compile(fn) {
   const param=fn.params[0].name;
   const values=new Map([[param, input=>input]]);
   const thresholds=new Set();
+  const inputs=new Set();
+  function addLiteral(node) {
+    const n=constant(node);
+    if (Number.isSafeInteger(n)) { thresholds.add(n); return n; }
+    if (node.type!=='Literal') unsupported();
+    const v=node.value;
+    if (typeof v==='boolean') { inputs.add(true); inputs.add(false); }
+    else if (v===null || (typeof v==='string' && v.length<=512)) inputs.add(v);
+    else unsupported();
+    return v;
+  }
 
   function expression(node) {
     const n=constant(node);
     if (Number.isFinite(n)) return ()=>n;
-    if (node.type==='Literal' && ['string','boolean'].includes(typeof node.value))
+    if (node.type==='Literal' && (node.value===null || ['string','boolean'].includes(typeof node.value)))
       return ()=>node.value;
+    if (node.type==='UnaryExpression' && node.operator==='!') {
+      const arg=expression(node.argument);
+      return x=>!arg(x);
+    }
+    if (node.type==='LogicalExpression') {
+      const a=expression(node.left), b=expression(node.right);
+      if(node.operator==='&&') return x=>a(x)&&b(x);
+      if(node.operator==='||') return x=>a(x)||b(x);
+      return x=>a(x)??b(x);
+    }
+    // Model literal membership only. Never dispatch a call from parsed code.
+    if (node.type==='CallExpression' && node.callee.type==='MemberExpression' &&
+        !node.callee.computed && node.callee.property.name==='includes' &&
+        node.callee.object.type==='ArrayExpression' && node.arguments.length===1 &&
+        node.arguments[0].type==='Identifier' && node.arguments[0].name===param) {
+      const list=new Set(node.callee.object.elements.map(addLiteral));
+      return x=>list.has(x);
+    }
     if (node.type==='Identifier' && values.has(node.name)) return values.get(node.name);
     if (node.type==='ConditionalExpression') {
       const test=expression(node.test), yes=expression(node.consequent), no=expression(node.alternate);
@@ -37,8 +66,10 @@ function compile(fn) {
       if (['>','>=','<','<=','===','!=='].includes(operator)) {
         for (const [arg,limit] of [[left,right],[right,left]]) {
           const threshold=constant(limit);
-          if (arg.type==='Identifier' && arg.name===param && Number.isSafeInteger(threshold))
-            thresholds.add(threshold);
+          if (arg.type!=='Identifier' || arg.name!==param) continue;
+          if (Number.isSafeInteger(threshold)) thresholds.add(threshold);
+          else if (['===','!=='].includes(operator) && limit.type==='Literal' && threshold===undefined)
+            addLiteral(limit);
         }
       }
       const a=expression(left), b=expression(right), op=operators.get(operator);
@@ -74,7 +105,8 @@ function compile(fn) {
     unsupported();
   }
   const run=fn.body.type==='BlockStatement'?statements(fn.body.body):expression(fn.body);
-  return {thresholds,run};
+  if ([...inputs].some(v=>typeof v==='string')) inputs.add(inputs.has('')?'__other__':'');
+  return {thresholds,inputs,run};
 }
 
 export function functions(source) {
