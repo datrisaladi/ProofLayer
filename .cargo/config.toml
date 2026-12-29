@@ -1,0 +1,3 @@
+# Use Rust's bundled MinGW libraries even if MSYS2 is on the machine's PATH.
+[target.x86_64-pc-windows-gnu]
+rustflags = ["-C", "link-self-contained=yes"]

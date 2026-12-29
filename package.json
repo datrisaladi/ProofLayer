@@ -7,6 +7,10 @@
     "node": ">=20"
   },
   "scripts": {
+    "core:build": "cargo build --release --locked --manifest-path core/Cargo.toml",
+    "core:test": "cargo test --locked --manifest-path core/Cargo.toml",
+    "core:verify": "npm run core:build && npm run core:test && node --test core.integration.js",
+    "core:scan": "cargo run --quiet --release --locked --manifest-path core/Cargo.toml -- scan",
     "demo": "node cli.js demo",
     "demo:python": "node cli.js demo python",
     "regress": "node cli.js regress",

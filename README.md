@@ -18,6 +18,22 @@ node cli.js review ../my-repo main feature evidence.json
 
 Open the printed HTML path in a browser. Reports contain source diffs and commit messages. Keep them private. The demo creates a temporary checkout, commits four versions and runs the same historical generator as regress. It removes that checkout afterward. The demo IDs therefore describe temporary history.
 
+## ProofLayer Core
+
+Core is an optional Rust CLI for finding historical fixes. From this directory, with stable Rust and Cargo on PATH, run:
+
+```powershell
+npm run core:verify
+npm run core:scan -- . HEAD regress.js review.js
+npm run demo:python
+```
+
+The verification command builds the release executable, runs Rust unit tests and compares Rust and JavaScript outputs on the same mixed Python/JavaScript Git history. The scan command prints JSON with the resolved base ID, file paths and candidate fixes. An empty fixes list means no matching subjects were found for that path. For a standalone scan, pass 1–12 paths relative to the repository root and a base revision. The CLI accepts any file type for history lookup. Behavioral replay still targets JavaScript and Python.
+
+The regression and demo commands automatically use the release executable under `core/target/release` when present. Build or refresh it with `npm run core:build`. Set `PROOFLAYER_ENGINE` to `js` to force JavaScript or `rust` to require Core. Auto mode falls back to JavaScript if the binary is absent. Failures from an installed scanner stop the review. The HTML summary and JSON engine field identify the scanner.
+
+Core resolves the base once, runs up to four Git history queries concurrently and preserves input order. It searches the last 50 non-merge commits per path for fix-related words, excludes root commits and reports the fix SHA, parent and subject. The regression engine selects up to six fixes per path for behavioral replay. A matching subject alone cannot establish that a bug occurred.
+
 ## Generate regression tests from history
 
 Run `npm run regress -- ../my-repo main feature` against a trusted local clone with full history. Use committed branch names or SHAs. No checkout is required. HTML and JSON are saved together under reports/. The JSON contains generated test specifications, the fix and its parent, and observations at the merge base and proposed head.
